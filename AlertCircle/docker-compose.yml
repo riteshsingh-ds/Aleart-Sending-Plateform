@@ -1,0 +1,11 @@
+services:
+  alertcircle:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - alertcircle_data:/app/data
+volumes:
+  alertcircle_data:

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AlertCircle — Emergency Communication</title>
+<style>
+:root{color-scheme:dark;--bg:#090f1d;--panel:#111c30;--line:#263650;--muted:#9aabc3;--red:#f04452;--green:#27c58b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0,#172a48,#090f1d 55%);font:15px Inter,system-ui;color:#eef4ff}
+main{max-width:1050px;margin:auto;padding:28px 18px}.top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+h1{margin:0;font-size:30px}small,.muted{color:var(--muted)}.panel{background:#111c30dd;border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:18px;box-shadow:0 18px 50px #0004}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
+input,textarea,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0b1425;color:white;margin:6px 0 12px}
+button{border:0;border-radius:10px;padding:11px 16px;background:#304968;color:white;font-weight:700;cursor:pointer;margin:4px}
+button.primary{background:var(--red)}button.good{background:#137b5a}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.item{padding:12px;border:1px solid var(--line);border-radius:12px;margin:8px 0;display:flex;justify-content:space-between;gap:8px}
+.hidden{display:none}.status{color:var(--green)}.danger{color:#ff7580}.pill{border:1px solid var(--line);padding:4px 9px;border-radius:30px;color:var(--muted);font-size:12px}
+#sos{font-size:24px;padding:22px 35px;border-radius:50px;box-shadow:0 0 35px #f0445260}
+label{color:#d3deef;font-size:13px}a{color:#8fc5ff}
+</style></head>
+<body><main>
+<div class="top"><div><h1>🔴 AlertCircle</h1><small>One alert. Every trusted connection.</small></div><div id="auth-actions"><button onclick="showAuth()">Login / Sign up</button><button onclick="logout()">Logout</button></div></div>
+<section id="auth" class="panel">
+<h2>Welcome</h2><div class="grid">
+<div><h3>Create account</h3><input id="rname" placeholder="Full name"><input id="remail" placeholder="Email"><input id="rpass" type="password" placeholder="Password (10+ characters)"><button class="good" onclick="register()">Create account</button></div>
+<div><h3>Login</h3><input id="lemail" placeholder="Email"><input id="lpass" type="password" placeholder="Password"><button onclick="login()">Login</button></div></div><p class="muted" id="authmsg"></p></section>
+<div id="app" class="hidden">
+<section class="panel"><div class="top"><div><h2>Emergency dashboard</h2><small id="welcome"></small></div><span class="pill">Private trusted network</span></div>
+<p class="muted">Use only for genuine emergencies. This app does not replace emergency services.</p>
+<div class="row"><button id="sos" class="primary" onclick="sendSOS()">SEND SOS</button><button onclick="loadAll()">Refresh</button></div>
+<div class="grid"><div><label>Emergency message</label><textarea id="message" rows="3">I need urgent help. Please contact me immediately.</textarea><label>Category</label><select id="category"><option>general</option><option>physical_danger</option><option>medical</option><option>accident</option><option>fire</option><option>harassment</option></select></div>
+<div><label>Optional location latitude</label><input id="lat" placeholder="Use Share my location"><label>Optional location longitude</label><input id="lon" placeholder="Location longitude"><button onclick="getLocation()">Share my current location</button><p class="muted" id="locmsg"></p></div></div>
+<label><input type="checkbox" id="sms" style="width:auto"> Attempt SMS (Twilio configured; charges may apply)</label><br>
+<label><input type="checkbox" id="call" style="width:auto"> Attempt voice call (Twilio configured; charges may apply)</label>
+</section>
+<div class="grid">
+<section class="panel"><h2>Trusted contacts</h2><input id="cname" placeholder="Contact name"><input id="cphone" placeholder="Phone number with country code"><input id="cemail" placeholder="Email (optional)"><input id="ctoken" placeholder="FCM device token (optional)"><label><input id="consent" type="checkbox" style="width:auto"> Contact explicitly agreed to receive emergency alerts</label><br><button class="good" onclick="addContact()">Add contact</button><div id="contacts"></div></section>
+<section class="panel"><h2>Alert history</h2><div id="incidents" class="muted">No alerts loaded.</div></section></div>
+</div>
+<p class="muted">For immediate danger in India, call 112. AlertCircle is an additional communication tool.</p>
+</main>
+<script>
+let token=localStorage.getItem('ac_token'), contacts=[];
+function headers(){return {'Content-Type':'application/json','Authorization':'Bearer '+token}}
+async function api(path,opts={}){let r=await fetch(path,{...opts,headers:{...headers(),...(opts.headers||{})}});let d=await r.json().catch(()=>({detail:'Server response error'}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+function showAuth(){document.getElementById('auth').classList.remove('hidden')}
+function showApp(){document.getElementById('auth').classList.add('hidden');document.getElementById('app').classList.remove('hidden');loadAll()}
+function logout(){localStorage.removeItem('ac_token');token=null;document.getElementById('app').classList.add('hidden');showAuth()}
+async function register(){try{let d=await api('/api/auth/register',{method:'POST',body:JSON.stringify({name:rname.value,email:remail.value,password:rpass.value})});token=d.access_token;localStorage.setItem('ac_token',token);showApp()}catch(e){authmsg.textContent=e.message}}
+async function login(){try{let d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:lemail.value,password:lpass.value})});token=d.access_token;localStorage.setItem('ac_token',token);showApp()}catch(e){authmsg.textContent=e.message}}
+async function loadAll(){try{let me=await api('/api/me');welcome.textContent='Signed in as '+me.name;contacts=await api('/api/contacts');renderContacts();let xs=await api('/api/incidents');incidents.innerHTML=xs.map(x=>`<div class="item"><div><b>#${x.id} · ${x.category}</b><br>${esc(x.message)}<br><small>${new Date(x.created_at).toLocaleString()}</small><br><small>${x.recipients.filter(r=>r.acknowledged).length}/${x.recipients.length} acknowledged</small></div><span class="pill">${x.status}</span></div>`).join('')||'No alerts yet.'}catch(e){if(e.message.includes('token')||e.message.includes('credentials'))logout();else alert(e.message)}}
+function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderContacts(){contactsDiv=document.getElementById('contacts');contactsDiv.innerHTML=contacts.map(c=>`<div class="item"><label><input type="checkbox" class="pick" value="${c.id}" style="width:auto"> ${esc(c.name)}<br><small>${esc(c.phone)} · consent: ${c.consented?'yes':'no'}</small></label><button onclick="delContact(${c.id})">Delete</button></div>`).join('')||'<p class="muted">Add opted-in contacts to begin.</p>'}
+async function addContact(){try{await api('/api/contacts',{method:'POST',body:JSON.stringify({name:cname.value,phone:cphone.value,email:cemail.value||null,fcm_token:ctoken.value||null,consented:consent.checked})});cname.value=cphone.value=cemail.value=ctoken.value='';consent.checked=false;loadAll()}catch(e){alert(e.message)}}
+async function delContact(id){if(!confirm('Delete this contact?'))return;try{await api('/api/contacts/'+id,{method:'DELETE'});loadAll()}catch(e){alert(e.message)}}
+function getLocation(){if(!navigator.geolocation){locmsg.textContent='Geolocation unavailable';return}navigator.geolocation.getCurrentPosition(p=>{lat.value=p.coords.latitude;lon.value=p.coords.longitude;locmsg.textContent='Location added. It is shared only when you send SOS.'},e=>locmsg.textContent=e.message,{enableHighAccuracy:true,timeout:10000})}
+async function sendSOS(){let ids=[...document.querySelectorAll('.pick:checked')].map(x=>Number(x.value));if(!ids.length){alert('Select at least one trusted contact.');return}if(!confirm('Send an emergency alert to '+ids.length+' selected contacts?'))return;try{let d=await api('/api/sos',{method:'POST',body:JSON.stringify({message:message.value,category:category.value,contact_ids:ids,latitude:lat.value?Number(lat.value):null,longitude:lon.value?Number(lon.value):null,send_sms:sms.checked,place_call:call.checked})});alert('Incident #'+d.incident_id+' created. Check each channel status; provider acceptance is not acknowledgement.');loadAll()}catch(e){alert(e.message)}}
+if(token)showApp();else showAuth();
+</script></body></html>
